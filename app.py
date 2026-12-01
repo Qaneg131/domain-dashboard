@@ -376,6 +376,14 @@ def _records_preset_match(records, cfg, domain):
         preset = presets.get(name) or []
         if preset and _records_match(records, preset, domain):
             return name
+    # Preset "none": zone khong con record nao ngoai record he thong
+    # (Email Routing / GSC) — tuc la chua ap preset record nao.
+    if "none" in presets:
+        for r in records or []:
+            if _is_email_routing_record(r) or _is_gsc_record(r):
+                continue
+            return None
+        return "none"
     return None
 
 
@@ -902,7 +910,7 @@ def setup_domain(domain, preset_name, cfg, skip_records=False,
              "bỏ qua — giữ nguyên record đang có")
     elif preset_name:
         preset = cfg.get("presets", {}).get(preset_name)
-        if not preset:
+        if preset is None:
             step(f"Ap preset '{preset_name}'", False,
                  f"preset '{preset_name}' khong ton tai — vao muc Preset "
                  "record de tao/chon preset mac dinh roi Setup lai")
@@ -948,7 +956,7 @@ def apply_preset(domain, preset_name, cfg):
         return {"domain": domain, "ok": False, "steps": [
             {"step": "Cloudflare API token", "ok": False, "detail": "chua nhap token"}]}
     preset = cfg.get("presets", {}).get(preset_name)
-    if not preset:
+    if preset is None:
         return {"domain": domain, "ok": False, "steps": [
             {"step": f"Ap preset '{preset_name}'", "ok": False, "detail": "preset khong ton tai"}]}
     try:
@@ -2354,7 +2362,7 @@ class Handler(BaseHTTPRequestHandler):
                         continue
                     clean.append({"type": t, "name": nm or "@", "content": ct,
                                   "proxied": bool(r.get("proxied", True))})
-                if not clean:
+                if not clean and name != "none":
                     self._json({"error": "preset can it nhat 1 record co Content"}, 400)
                     return
                 # Khong cho 2 preset trung het cau hinh (1 domain chi co
@@ -2378,6 +2386,9 @@ class Handler(BaseHTTPRequestHandler):
                             "default_preset": cfg.get("default_preset")})
             elif path == "/api/presets/delete":
                 name = str(body.get("name", "")).strip()
+                if name == "none":
+                    self._json({"error": "preset 'none' la preset he thong, khong xoa duoc"}, 400)
+                    return
                 cfg["presets"].pop(name, None)
                 if cfg.get("default_preset") == name:
                     cfg["default_preset"] = next(iter(cfg["presets"]), "")

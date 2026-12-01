@@ -35,6 +35,10 @@ DEFAULT_CONFIG = {
             {"type": "A", "name": "@", "content": "1.11.11.11", "proxied": True},
             {"type": "A", "name": "www", "content": "1.11.11.11", "proxied": True},
         ],
+        # Preset rong (he thong): Setup chi lam zone + NS + mail + HTTPS,
+        # khong ap record nao — record set sau bang preset khac (Web Han /
+        # Web Long). Khong xoa duoc (xem /api/presets/delete).
+        "none": [],
     },
     "default_preset": "web",
     # Email preset — ap trong buoc Setup (sau records). 'info@' = info@<domain>,
@@ -115,6 +119,9 @@ def load_config():
     # Dam bao cac khoa list/dict luon co dang dung.
     cfg.setdefault("domains", [])
     cfg.setdefault("presets", {})
+    # Migration: preset "none" luon co san (ca config cu truoc khi co no).
+    if isinstance(cfg.get("presets"), dict):
+        cfg["presets"].setdefault("none", [])
     return cfg
 
 

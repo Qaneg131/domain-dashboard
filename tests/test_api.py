@@ -1552,6 +1552,62 @@ def main():
     assert rows51[0]["action"] == "setup", rows51[0]
     assert rows51[0]["action"] != "review", rows51[0]
     print("  OK", flush=True)
+    print("TEST 52: Preset 'none' rong — Setup chi lam zone + NS + mail + HTTPS, khong tao record; sau do ap Web Han van duoc...", flush=True)
+    cfg52 = dict(cfg)
+    cfg52["presets"] = {
+        "none": [],
+        "Web Chị Hân": [{"type": "A", "name": "@", "content": "203.0.113.10", "proxied": True},
+                        {"type": "A", "name": "www", "content": "203.0.113.10", "proxied": True}],
+    }
+    cfg52["default_preset"] = "none"
+    cfg52["email_preset"] = {"enabled": True, "rules": [
+        {"match": "info@", "to": "owner@gmail.com"},
+        {"match": "*", "to": "owner@gmail.com"}]}
+    cfg52["https_preset"] = {"enabled": True, "ssl": "flexible", "always_https": "on",
+                             "min_tls_version": "1.2", "rewrites": "on"}
+    # 1. Setup voi "none": ok, zone + NS + mail + HTTPS xong, 0 record A/CNAME.
+    STATE["zones"].pop("none52.com", None)
+    STATE["nc_ns"]["none52.com"] = ["dns1.registrar-servers.com",
+                                     "dns2.registrar-servers.com"]
+    res52 = dash.setup_domain("none52.com", "none", cfg52)
+    assert res52["ok"], res52
+    assert any(x["step"] == "Ap preset 'none'" and x["ok"] for x in res52["steps"]), res52
+    st52 = dash.check_domain("none52.com", cfg52, skip_nc=True)
+    assert st52["ns_ok"], st52
+    assert st52["records_preset"] == "none", st52
+    assert st52["records_ok"] is True, st52
+    # Chi con record he thong Email Routing (MX/SPF/DKIM), khong co A/CNAME.
+    non_sys52 = [r for r in st52["records"]
+                 if not dash._is_email_routing_record(r) and not dash._is_gsc_record(r)]
+    assert non_sys52 == [], st52["records"]
+    assert st52["email"]["enabled"] is True, st52
+    assert st52["https"]["ok"] is True, st52
+    # 2. Sheet shortcut: da setup day du theo "none" -> True.
+    st52d = {}
+    dash._save_check_result(st52d, "none52.com", st52)
+    assert dash._sheet_is_fully_setup("none52.com", "none", cfg52, st52d) is True, st52d
+    # 3. Sau do ap Web Han: record duoc tao, preset doi thanh Web Han.
+    res52b = dash.setup_domain("none52.com", "Web Chị Hân", cfg52)
+    assert res52b["ok"], res52b
+    st52b = dash.check_domain("none52.com", cfg52, skip_nc=True)
+    assert st52b["records_preset"] == "Web Chị Hân", st52b
+    assert len([r for r in st52b["records"] if r["type"] == "A"]) == 2, st52b["records"]
+    # 4. Preset khong ton tai van bao loi ro (khong bi nham voi preset rong).
+    res52c = dash.setup_domain("none52.com", "ghost", cfg52)
+    assert not res52c["ok"] and "khong ton tai" in str(res52c["steps"]), res52c
+    # 5. Migration: config cu khong co "none" thi load_config tu them.
+    import tempfile
+    import store as store52
+    _real_cfg52 = store52.CONFIG_FILE
+    try:
+        tmp52 = Path(tempfile.mkdtemp()) / "config.json"
+        tmp52.write_text(json.dumps({"domains": [], "presets": {"web": []}}), encoding="utf-8")
+        store52.CONFIG_FILE = tmp52
+        loaded52 = store52.load_config()
+        assert loaded52["presets"].get("none") == [], loaded52["presets"]
+    finally:
+        store52.CONFIG_FILE = _real_cfg52
+    print("  OK", flush=True)
     print("TEST 47: chrome_autorenew local + _list_chrome_profiles — doc Local State, fallback quet thu muc...", flush=True)
     import app as dash_app
     from store import BASE_DIR as DASH_BASE
