@@ -1882,6 +1882,12 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/setup":
                 d = str(body.get("domain", "")).strip().lower()
                 preset = str(body.get("preset") or cfg.get("default_preset", "")).strip()
+                # Setup loat moi goi tung domain qua endpoint nay (de log
+                # thoi gian thuc) nen domain moi phai duoc them vao bang
+                # quan ly nhu /api/setup-batch van lam.
+                if d and d not in cfg["domains"]:
+                    cfg["domains"].append(d)
+                    save_config(cfg)
                 res = setup_domain(d, preset, cfg, skip_records=bool(body.get("skip_records")))
                 _save_check_result(st, d, check_domain(d, cfg, skip_nc=True))
                 save_status(st)

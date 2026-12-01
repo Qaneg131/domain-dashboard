@@ -167,7 +167,7 @@
   .wait { background: var(--amber-bg); color: var(--amber); }
   .muted { color: var(--gray); font-size: 13px; }
   .mono { font-family: Consolas, monospace; font-size: 13px; }
-  #log { white-space: pre-wrap; background: var(--ink); color: #e8e2d6; padding: 14px; border-radius: 10px; font-family: Consolas, monospace; font-size: 13px; max-height: 260px; overflow: auto; }
+  #log { white-space: pre-wrap; background: var(--ink); color: #e8e2d6; padding: 14px; border-radius: 10px; font-family: Consolas, monospace; font-size: 13px; max-height: 480px; overflow: auto; }
   .preset-row { display: flex; gap: 6px; margin-bottom: 6px; align-items: center; }
   .preset-row input { flex: 1; }
   .preset-row select { width: 90px; flex: none; }
@@ -316,6 +316,8 @@
     <div class="row" style="margin-top:8px">
       <button onclick="setupBatch()">Setup danh sách</button>
       <button class="secondary" onclick="addBatchToManaged()">Thêm các domain này vào bảng quản lý</button>
+      <button class="secondary small" id="batchSetupStopBtn" style="display:none" onclick="stopBatchSetup()">Dừng</button>
+      <span class="muted" id="batchSetupMsg"></span>
     </div>
   </div>
 
@@ -615,7 +617,12 @@ let STATE = { config: {}, status: {} };
 
 function log(text) {
   const el = document.getElementById('log');
-  el.textContent = text;
+  if (!el.dataset.started) { el.textContent = ''; el.dataset.started = '1'; }
+  el.textContent += (el.textContent ? '\n' : '') + text;
+  // Giu log khong dai vo han: chi giu 300 dong cuoi.
+  const lines = el.textContent.split('\n');
+  if (lines.length > 300) el.textContent = lines.slice(-300).join('\n');
+  el.scrollTop = el.scrollHeight;
 }
 
 // ---------------------------------------------------------------- chan doan loi
@@ -1180,13 +1187,53 @@ async function setupBatch() {
     if (choice === null) return;
     if (choice === 'skip') skipList = mismatched;
   } else if (!confirm(`Setup ${domains.length} domain:\n${domains.join('\n')}\n\nMỗi domain: check DNS → đổi NS (nếu cần) → áp preset record "${preset || 'chưa có'}" → email routing.`)) return;
-  log(`Đang setup ${domains.length} domain… (mỗi domain có thể mất ~1 phút)`);
-  const res = await api('/api/setup-batch', { domains, preset, skip_records: skipList });
-  log((res.results || []).map(fmtSteps).join('\n\n'));
-  showDiagnosis(res.results || []);
+  await runSetupList(domains, preset, skipList, 'Setup danh sách xong');
+}
+let BATCH_SETUP_STOP = false;
+function stopBatchSetup() { BATCH_SETUP_STOP = true; }
+function hitRateLimit(res) {
+  // Giong _setup_hit_rate_limit ben server: buoc nao loi voi thong bao
+  // gioi han toc do (429 / Too many requests / throttling).
+  return (res.steps || []).some(s => !s.ok && /429|too many requests|throttl/i.test(String(s.detail || '')));
+}
+// Chay setup tung domain mot (goi /api/setup rieng tung cai) de log cap
+// nhat theo thoi gian thuc + thay so domain da xong — goi 1 lan cho ca
+// loat roi doi het moi thay ket qua thi them >5 domain tuong nhu khong
+// chay. Dung chung cho Setup danh sach va Setup da chon.
+async function runSetupList(domains, preset, skipList, title) {
+  BATCH_SETUP_STOP = false;
+  const stopBtn = document.getElementById('batchSetupStopBtn');
+  const msg = document.getElementById('batchSetupMsg');
+  if (stopBtn) stopBtn.style.display = '';
+  log(`Bắt đầu setup ${domains.length} domain với preset '${preset}' — log cập nhật theo từng domain…`);
+  const results = [];
+  let done = 0, okCount = 0, rateLimitedStop = false;
+  for (let i = 0; i < domains.length; i++) {
+    if (BATCH_SETUP_STOP) { log(`Đã dừng sau ${done}/${domains.length} domain.`); break; }
+    if (rateLimited()) { log('Đang trong thời gian chờ giới hạn tốc độ (429) — dừng, đợi ~5 phút rồi chạy lại các domain còn lại.'); rateLimitedStop = true; break; }
+    const d = domains[i];
+    if (msg) msg.textContent = `Đang setup ${i + 1}/${domains.length}: ${d}…`;
+    const res = await api('/api/setup', { domain: d, preset, skip_records: skipList.includes(d) });
+    results.push(res);
+    done++;
+    if (res.ok) okCount++;
+    log(`(${done}/${domains.length}) ` + fmtSteps(res));
+    await refresh();
+    if (hitRateLimit(res)) {
+      RATE_LIMIT_UNTIL = Date.now() + 5 * 60 * 1000;
+      log(`Dừng sớm do Namecheap giới hạn tốc độ (429) — đã setup ${done}/${domains.length} domain. Đợi ~5 phút rồi chạy lại các domain còn lại.`);
+      rateLimitedStop = true;
+      break;
+    }
+    if (i < domains.length - 1) await new Promise(r => setTimeout(r, 3000));
+  }
+  if (stopBtn) stopBtn.style.display = 'none';
+  const summary = BATCH_SETUP_STOP ? `Đã dừng: ${done}/${domains.length} domain.` : (rateLimitedStop ? `Dừng do giới hạn tốc độ: ${done}/${domains.length} domain.` : `Xong: ${okCount}/${domains.length} domain thành công.`);
+  if (msg) msg.textContent = summary;
+  showDiagnosis(results);
   await refresh();
-  if (res.rate_limited) log('Dừng sớm do Namecheap giới hạn tốc độ — đợi ~2 phút rồi chạy lại các domain còn lại (chỉ những domain chưa xong).');
-  notifyResults('Setup danh sách xong', res.results || []);
+  notifyResults(title, results);
+  return results;
 }
 async function addBatchToManaged() {
   const domains = batchDomainList();
@@ -1937,13 +1984,7 @@ async function setupSelected() {
     if (choice === null) return;
     if (choice === 'skip') skipList = mismatched;
   } else if (!confirm(`Setup ${domains.length} domain đã chọn với preset "${preset || 'chưa có'}"?`)) return;
-  log(`Đang setup ${domains.length} domain…`);
-  const res = await api('/api/setup-batch', { domains, preset, skip_records: skipList });
-  log((res.results || []).map(fmtSteps).join('\n\n'));
-  showDiagnosis(res.results || []);
-  await refresh();
-  if (res.rate_limited) log('Dừng sớm do Namecheap giới hạn tốc độ — đợi ~2 phút rồi chạy lại các domain còn lại (chỉ những domain chưa xong).');
-  notifyResults('Setup đã chọn xong', res.results || []);
+  await runSetupList(domains, preset, skipList, 'Setup đã chọn xong');
 }
 async function applyHttpsSelected() {
   const domains = selectedDomains();

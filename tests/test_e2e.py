@@ -193,6 +193,15 @@ def main():
     assert ep["ok"] and len(ep["email_preset"]["rules"]) == 2, ep
     print("EMAIL-PRESET OK", flush=True)
 
+    # Setup loat moi (frontend): goi /api/setup tung domain — domain moi
+    # phai tu them vao bang quan ly nhu /api/setup-batch van lam.
+    s1 = call("POST", "/api/setup", {"domain": "single1.com", "preset": "web"})
+    assert s1["ok"], s1
+    st1 = call("GET", "/api/state")
+    assert "single1.com" in st1["config"]["domains"], st1["config"]["domains"]
+    det1 = call("POST", "/api/domain-detail", {"domain": "single1.com"})
+    assert det1["email_detail"]["enabled"] is True, det1
+    print("SETUP-SINGLE OK: /api/setup them domain moi vao bang quan ly + mail ok", flush=True)
     batch = call("POST", "/api/setup-batch", {"domains": ["batch1.com", "batch1.com ", " batch2.com"]})
     assert len(batch["results"]) == 2, batch  # trung + khoang trang da loai
     assert all(r["ok"] for r in batch["results"]), batch
