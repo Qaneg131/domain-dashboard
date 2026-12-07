@@ -194,7 +194,6 @@
       <button class="nav-item active" id="navMain" onclick="showView('main')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Quản lý domain</button>
       <button class="nav-item" id="navAr" onclick="showView('ar')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>Auto-renew</button>
       <button class="nav-item" id="navMail" onclick="showView('mail')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>Check mail</button>
-      <button class="nav-item" id="navOrder" onclick="showView('order')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M9 13h6"/><path d="M9 17h6"/></svg>Tra cứu Order</button>
     </div>
   </nav>
 <main>
@@ -458,28 +457,6 @@
   </div>
   </div>
 
-<div id="viewOrder" style="display:none">
-  <div class="card">
-    <h2>Tra cứu Order ID theo tên domain (bằng Chrome)</h2>
-    <p class="hint">API Namecheap <b>không có</b> lịch sử order — Order ID chỉ có trên web (tài khoản Namecheap → Profile → Billing → History → Orders). Nhập nhiều domain (mỗi domain 1 dòng), tool mở trang Orders trên Chrome 1 lần rồi tìm lần lượt từng domain: gõ domain vào bộ lọc, bấm Search rồi đọc Order ID của các đơn chứa domain đó (đăng ký mới, gia hạn, Domain Privacy…). Bước 1: bấm nút 1 để mở tab trang Orders, đăng nhập Namecheap xong. Bước 2: nhập domain, bấm nút 2.</p>
-    <div class="row" style="margin-top:8px">
-      <label>Tên domain</label>
-      <textarea id="orderDomain" rows="4" style="min-width:260px" placeholder="mỗi domain 1 dòng, vd:&#10;example.com&#10;example.net"></textarea>
-      <button onclick="runOrderLookup()">2. Tìm Order ID</button>
-      <span class="muted" id="orderMsg"></span>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <label>Hồ sơ Chrome</label>
-      <select id="orderProfile"><option value="">Đang tải hồ sơ Chrome…</option></select>
-      <span class="muted">Chọn hồ sơ đã đăng nhập Namecheap (thường là hồ sơ chính). Tool mở Chrome từ bản copy của hồ sơ này nên vẫn đăng nhập sẵn.</span>
-    </div>
-    <div class="row" style="margin-top:8px">
-      <button onclick="openOrderNamecheap()">1. Mở Namecheap</button>
-    </div>
-    <div id="orderResults" style="margin-top:8px"></div>
-  </div>
-  </div>
-
   <div id="viewMail" style="display:none">
   <div class="card">
     <h2>Check mail — mail của các domain Pass</h2>
@@ -700,15 +677,12 @@ function showView(name) {
   const main = document.getElementById('viewMain');
   const ar = document.getElementById('viewAr');
   const mail = document.getElementById('viewMail');
-  const order = document.getElementById('viewOrder');
   if (main) main.style.display = name === 'main' ? '' : 'none';
   if (ar) ar.style.display = name === 'ar' ? '' : 'none';
   if (mail) mail.style.display = name === 'mail' ? '' : 'none';
-  if (order) order.style.display = name === 'order' ? '' : 'none';
   document.getElementById('navMain').classList.toggle('active', name === 'main');
   document.getElementById('navAr').classList.toggle('active', name === 'ar');
   document.getElementById('navMail').classList.toggle('active', name === 'mail');
-  document.getElementById('navOrder').classList.toggle('active', name === 'order');
 }
 
 function api(path, body) {
@@ -729,7 +703,6 @@ async function refresh() {
   document.getElementById('nc_client_ip').value = cfg.nc_client_ip || '';
   document.getElementById('chrome_profile_dir').value = cfg.chrome_profile_dir || '';
   loadArProfiles();
-  loadOrderProfiles();
   loadSusStatus();
   loadArStatus();
   if (!cfg.cf_token || !cfg.nc_api_key) document.getElementById('settingsBox').open = true;
@@ -1292,70 +1265,6 @@ async function loadArProfiles() {
     sel.innerHTML = '<option value="">Không tải được hồ sơ Chrome</option>';
   }
 }
-// ---------------------------------------------------------------- tra cuu Order ID
-async function loadOrderProfiles() {
-  const sel = document.getElementById('orderProfile');
-  const saved = (STATE.config || {}).chrome_profile || '';
-  try {
-    const res = await api('/api/chrome-profiles');
-    const list = res.profiles || [];
-    if (!list.length) {
-      sel.innerHTML = '<option value="">Không thấy hồ sơ Chrome nào</option>';
-      return;
-    }
-    sel.innerHTML = list.map(p => `<option value="${esc(p.dir)}">${esc(p.name)} (${esc(p.dir)})</option>`).join('');
-    const want = saved || res.last_used || list[0].dir;
-    if ([...sel.options].some(o => o.value === want)) sel.value = want;
-  } catch (e) {
-    sel.innerHTML = '<option value="">Không tải được hồ sơ Chrome</option>';
-  }
-}
-async function openOrderNamecheap() {
-  const msg = document.getElementById('orderMsg');
-  const profile = document.getElementById('orderProfile').value;
-  await api('/api/settings', { chrome_profile: profile });
-  msg.textContent = 'Đang mở tab trang Orders…';
-  const res = await api('/api/order-lookup-prepare', { profile });
-  if (res.log) log(res.log);
-  if (res.ok) {
-    msg.textContent = 'Đã mở tab trang Orders — đăng nhập xong rồi nhập domain, bấm nút 2.';
-  } else {
-    msg.textContent = res.error || 'Mở tab trang Orders lỗi — xem log bên dưới.';
-  }
-}
-function renderOrderResults(orders) {
-  const box = document.getElementById('orderResults');
-  const found = (orders || []).filter(o => o.order_id);
-  if (!found.length) {
-    const err = (orders && orders[0] && orders[0].error) || '';
-    box.innerHTML = `<p class="hint">${esc(err || 'Không tìm thấy order nào cho domain này.')}</p>`;
-    return;
-  }
-  box.innerHTML = '<table><thead><tr><th>Domain</th><th>Order ID</th><th>Ngày</th><th>Sản phẩm</th><th>Thời hạn</th><th>Số tiền</th><th>Trạng thái</th></tr></thead><tbody>' +
-    found.map(o => `<tr><td>${esc(o.domain)}</td><td><b>${esc(o.order_id)}</b></td><td>${esc(o.date)}</td><td>${esc(o.product)}</td><td>${esc(o.duration)}</td><td>${esc(o.amount)}</td><td>${esc(o.status)}</td></tr>`).join('') +
-    '</tbody></table>';
-}
-async function runOrderLookup() {
-  const domains = [...new Set(document.getElementById('orderDomain').value.split(/[\s,;]+/)
-    .map(x => x.trim().toLowerCase()).filter(x => x.includes('.')))];
-  if (!domains.length) { alert('Nhập tên domain cần tìm Order ID (mỗi domain 1 dòng, vd: example.com).'); return; }
-  const profile = document.getElementById('orderProfile').value;
-  await api('/api/settings', { chrome_profile: profile });
-  const msg = document.getElementById('orderMsg');
-  msg.textContent = `Đang tìm order cho ${domains.length} domain… (xem cửa sổ Chrome)`;
-  log(`Đang tìm Order ID cho ${domains.length} domain (trang Orders trên Chrome)…`);
-  const res = await api('/api/order-lookup', { domains, profile });
-  if (res.log) log(res.log);
-  if (res.error && !(res.orders || []).length) {
-    msg.textContent = res.error;
-    return;
-  }
-  renderOrderResults(res.orders || []);
-  const counts = {};
-  (res.orders || []).forEach(o => { if (o.order_id) counts[o.domain] = (counts[o.domain] || 0) + 1; });
-  msg.textContent = domains.map(d => `${d}: ${counts[d] ? counts[d] + ' order' : 'không tìm thấy'}`).join(' · ');
-}
-
 // ---------------------------------------------------------------- tinh trang Sus
 // Sheet Sus rieng (cot B = WEB/domain, cot F = Tinh Trang Sus). Chi doc
 // de hien o tab Auto-renew, khong ghi gi vao sheet, khong doi gi tren domain.

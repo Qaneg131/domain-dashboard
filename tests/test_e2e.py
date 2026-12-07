@@ -384,59 +384,6 @@ def main():
     # co Chrome that nen danh sach rong, nhung phai co cac khoa).
     profs = call("GET", "/api/chrome-profiles")
     assert profs["ok"] and "profiles" in profs and "last_used" in profs, profs
-    # Tra cuu Order ID: endpoint /api/order-lookup chay script gia (ghi
-    # bao cao order_lookup_*.csv) roi doc ket qua tra ve.
-    fake_order_lines = [
-        "import argparse, csv, os",
-        "ap = argparse.ArgumentParser()",
-        "ap.add_argument('--domain')",
-        "ap.add_argument('--domains-file')",
-        "ap.add_argument('--profile-dir')",
-        "ap.add_argument('--keep-open', action='store_true')",
-        "ap.add_argument('--prepare-nc', action='store_true')",
-        "a = ap.parse_args()",
-        "print('fake order: prepare-nc' if a.prepare_nc else 'fake order: ' + (a.domain or a.domains_file or ''))",
-        "if a.prepare_nc:",
-        "    print('fake: da mo tab Orders')",
-        "else:",
-        "    doms = [a.domain] if a.domain else [l.strip() for l in open(a.domains_file, encoding='utf-8') if l.strip()]",
-        "    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reports', 'order_lookup_20260101_%d.csv' % os.getpid())",
-        "    with open(out, 'w', newline='', encoding='utf-8') as fh:",
-        "        w = csv.writer(fh)",
-        "        w.writerow(['domain', 'order_id', 'date', 'product', 'duration', 'amount', 'status', 'error'])",
-        "        n = 0",
-        "        for d in doms:",
-        "            for k in range(2):",
-        "                n += 1",
-        "                w.writerow([d, str(221196360 + n), 'Dec 1, 2026', d + ' - Domain Registration', '1 year', '$9.98', 'Completed', ''])",
-    ]
-    fake_order_script = os.path.join(fake_dir, "chrome_order_lookup.py")
-    with open(fake_order_script, "w", encoding="utf-8") as f:
-        f.write("\n".join(fake_order_lines) + "\n")
-    dash.ORDER_SCRIPT = Path(fake_order_script)
-    prep_o = call("POST", "/api/order-lookup-prepare", {"profile": "Profile 2"})
-    assert prep_o["ok"], prep_o
-    assert "fake: da mo tab Orders" in prep_o.get("log", ""), prep_o
-    ol = call("POST", "/api/order-lookup", {"domain": "testb.com", "profile": "Profile 2"})
-    assert ol["ok"], ol
-    assert ol["found"] == 2, ol
-    assert [o["order_id"] for o in ol["orders"]] == ["221196361", "221196362"], ol
-    assert ol["orders"][0]["amount"] == "$9.98" and ol["orders"][0]["status"] == "Completed", ol
-    # Tim nhieu domain 1 lan: gui danh sach, tra ve order cua ca 2 domain.
-    ol2 = call("POST", "/api/order-lookup", {"domains": ["testb.com", "other.com"], "profile": "Profile 2"})
-    assert ol2["ok"], ol2
-    assert ol2["found"] == 4, ol2
-    assert [(o["domain"], o["order_id"]) for o in ol2["orders"]] == [
-        ("testb.com", "221196361"), ("testb.com", "221196362"),
-        ("other.com", "221196363"), ("other.com", "221196364")], ol2
-    try:
-        call("POST", "/api/order-lookup", {"domain": "khong-phai-domain"})
-        raise AssertionError("order-lookup phai bao 400 khi domain khong hop le")
-    except urllib.error.HTTPError as e:
-        assert e.code == 400, e
-        payload = json.loads(e.read().decode())
-        assert "chua nhap ten domain" in payload.get("error", ""), payload
-    print("ORDER-LOOKUP OK: prepare + tim 2 order theo domain + bao 400 khi thieu domain", flush=True)
     # Tinh trang Sus: doc tu file CSV gia (file://) qua endpoint.
     sus_csv = os.path.join(fake_dir, "sus.csv")
     with open(sus_csv, "w", encoding="utf-8") as f:

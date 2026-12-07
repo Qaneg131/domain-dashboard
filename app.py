@@ -82,7 +82,6 @@ def _nc_configured(cfg):
 # can tim tool o dau nua. Script doc trang thai toggle truoc, da BAT
 # thi bo qua, chi bam khi TAT, xu ly hop thoai Privacy.
 AR_SCRIPT = Path(os.environ.get("CHROME_AUTORENEW_SCRIPT") or (BASE_DIR / "chrome_autorenew.py"))
-ORDER_SCRIPT = Path(os.environ.get("CHROME_ORDER_LOOKUP_SCRIPT") or (BASE_DIR / "chrome_order_lookup.py"))
 AR_REPORTS_DIR = BASE_DIR / "reports"
 
 
@@ -140,39 +139,6 @@ def _run_chrome_autorenew(args):
                           text=True, encoding="utf-8", errors="replace",
                           env=env, cwd=str(BASE_DIR))
     return proc.returncode, proc.stdout or ""
-
-
-def _run_chrome_order_lookup(args):
-    """Chay chrome_order_lookup.py nhu subprocess, doi xong, tra ve
-    (returncode, log stdout+stderr)."""
-    cmd = [sys.executable, str(ORDER_SCRIPT)] + args
-    env = dict(os.environ)
-    env["PYTHONUTF8"] = "1"
-    proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                          text=True, encoding="utf-8", errors="replace",
-                          env=env, cwd=str(BASE_DIR))
-    return proc.returncode, proc.stdout or ""
-
-
-def _read_newest_order_report(before):
-    """Doc bao cao CSV moi nhat ma chrome_order_lookup.py vua ghi
-    (reports/order_lookup_*.csv) — so voi danh sach file truoc khi chay
-    de chi lay file moi. Tra ve list dict {domain, order_id, date,
-    product, duration, amount, status, error}."""
-    after = set(glob.glob(str(AR_REPORTS_DIR / "order_lookup_*.csv")))
-    new = sorted(after - before)
-    if not new:
-        return []
-    try:
-        with open(new[-1], encoding="utf-8") as f:
-            rows = list(csv.DictReader(f))
-        return [{"domain": r.get("domain", ""), "order_id": r.get("order_id", ""),
-                 "date": r.get("date", ""), "product": r.get("product", ""),
-                 "duration": r.get("duration", ""), "amount": r.get("amount", ""),
-                 "status": r.get("status", ""), "error": r.get("error", "")}
-                for r in rows]
-    except Exception:
-        return []
 
 
 def _read_newest_ar_report(before):
@@ -2038,68 +2004,6 @@ class Handler(BaseHTTPRequestHandler):
                             "results": results, "log": logtxt,
                             "error": "" if results else
                             "chay xong nhung khong doc duoc bao cao — xem log"})
-            elif path == "/api/order-lookup-prepare":
-                # Nut 1 (tab Tra cuu Order): mo tab trang Orders de dang
-                # nhap Namecheap truoc — chay chrome_order_lookup.py
-                # --prepare-nc (script nam ngay trong thu muc Dashboard).
-                if not ORDER_SCRIPT.is_file():
-                    self._json({"ok": False, "error":
-                                "khong tim thay chrome_order_lookup.py trong "
-                                "thu muc Dashboard"}, 400)
-                    return
-                args = ["--prepare-nc"]
-                prof = str(body.get("profile") or "").strip()
-                if prof:
-                    args += ["--profile-dir", prof]
-                rc, logtxt = _run_chrome_order_lookup(args)
-                self._json({"ok": rc == 0, "log": logtxt})
-            elif path == "/api/order-lookup":
-                # Tab Tra cuu Order: nhap ten domain -> mo trang Orders
-                # tren Chrome, loc theo domain, doc Order ID. API Namecheap
-                # khong co lich su order nen phai dung Chrome (giong tab
-                # Auto-renew). Ket qua doc tu bao cao CSV cua script.
-                if not ORDER_SCRIPT.is_file():
-                    self._json({"ok": False, "error":
-                                "khong tim thay chrome_order_lookup.py trong "
-                                "thu muc Dashboard"}, 400)
-                    return
-                # Nhap 1 domain (domain) hoac nhieu domain (domains):
-                # nhieu domain thi chay 1 lan duy nhat bang --domains-file
-                # (script mo Chrome 1 lan roi tim lan luot tung domain).
-                raw = body.get("domains")
-                domains = []
-                if isinstance(raw, str):
-                    raw = raw.splitlines()
-                if isinstance(raw, list):
-                    seen = set()
-                    for x in raw:
-                        d = str(x).strip().lower()
-                        if d and "." in d and d not in seen:
-                            seen.add(d)
-                            domains.append(d)
-                elif body.get("domain"):
-                    d = str(body.get("domain") or "").strip().lower()
-                    if d and "." in d:
-                        domains = [d]
-                if not domains:
-                    self._json({"ok": False, "error": "chua nhap ten domain"}, 400)
-                    return
-                before = set(glob.glob(str(AR_REPORTS_DIR / "order_lookup_*.csv")))
-                tmpdir = Path(tempfile.mkdtemp(prefix="dashboard-order-"))
-                dom_file = tmpdir / "domains.txt"
-                dom_file.write_text("\n".join(domains) + "\n", encoding="utf-8")
-                args = ["--domains-file", str(dom_file), "--keep-open"]
-                prof = str(body.get("profile") or "").strip()
-                if prof:
-                    args += ["--profile-dir", prof]
-                rc, logtxt = _run_chrome_order_lookup(args)
-                orders = _read_newest_order_report(before)
-                found = [o for o in orders if o.get("order_id")]
-                self._json({"ok": rc == 0 and bool(orders),
-                            "orders": orders, "log": logtxt,
-                            "error": "" if orders else
-                            "chay xong nhung khong doc duoc bao cao — xem log",
-                            "found": len(found)})
             elif path == "/api/email-preset":
                 ep = {"enabled": bool(body.get("enabled", True)), "rules": []}
                 for r in (body.get("rules") or []):
