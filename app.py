@@ -2063,12 +2063,32 @@ class Handler(BaseHTTPRequestHandler):
                                 "khong tim thay chrome_order_lookup.py trong "
                                 "thu muc Dashboard"}, 400)
                     return
-                domain = str(body.get("domain") or "").strip().lower()
-                if not domain or "." not in domain:
+                # Nhap 1 domain (domain) hoac nhieu domain (domains):
+                # nhieu domain thi chay 1 lan duy nhat bang --domains-file
+                # (script mo Chrome 1 lan roi tim lan luot tung domain).
+                raw = body.get("domains")
+                domains = []
+                if isinstance(raw, str):
+                    raw = raw.splitlines()
+                if isinstance(raw, list):
+                    seen = set()
+                    for x in raw:
+                        d = str(x).strip().lower()
+                        if d and "." in d and d not in seen:
+                            seen.add(d)
+                            domains.append(d)
+                elif body.get("domain"):
+                    d = str(body.get("domain") or "").strip().lower()
+                    if d and "." in d:
+                        domains = [d]
+                if not domains:
                     self._json({"ok": False, "error": "chua nhap ten domain"}, 400)
                     return
                 before = set(glob.glob(str(AR_REPORTS_DIR / "order_lookup_*.csv")))
-                args = ["--domain", domain, "--keep-open"]
+                tmpdir = Path(tempfile.mkdtemp(prefix="dashboard-order-"))
+                dom_file = tmpdir / "domains.txt"
+                dom_file.write_text("\n".join(domains) + "\n", encoding="utf-8")
+                args = ["--domains-file", str(dom_file), "--keep-open"]
                 prof = str(body.get("profile") or "").strip()
                 if prof:
                     args += ["--profile-dir", prof]

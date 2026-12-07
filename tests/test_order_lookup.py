@@ -107,6 +107,17 @@ def main():
         print("  OK: khong crash.", flush=True)
         page.close()
 
+        print("TEST E: tim nhieu domain 1 phien -> du order tung domain, dung thu tu.", flush=True)
+        page = mock_page(browser, ORDERS_HTML)
+        orders, errors = ol.lookup_orders_many(page, ["testb.com", "other.com", "khongco.com"])
+        assert [(o["domain"], o["order_id"]) for o in orders] == [
+            ("testb.com", "221196366"), ("testb.com", "221196367"),
+            ("other.com", "221100001")], orders
+        assert list(errors) == ["khongco.com"], errors
+        assert "khongco.com" in errors["khongco.com"], errors
+        print("  OK: 3 order / 3 domain (2 + 1 + 0), co gan domain.", flush=True)
+        page.close()
+
         browser.close()
     print("ALL ORDER LOOKUP TESTS PASSED")
 

@@ -461,10 +461,10 @@
 <div id="viewOrder" style="display:none">
   <div class="card">
     <h2>Tra cứu Order ID theo tên domain (bằng Chrome)</h2>
-    <p class="hint">API Namecheap <b>không có</b> lịch sử order — Order ID chỉ có trên web (tài khoản Namecheap → Profile → Billing → History → Orders). Nhập tên domain, tool mở trang Orders trên Chrome, gõ domain vào bộ lọc, bấm Search rồi đọc Order ID của các đơn chứa domain đó (đăng ký mới, gia hạn, Domain Privacy…). Bước 1: bấm nút 1 để mở tab trang Orders, đăng nhập Namecheap xong. Bước 2: nhập domain, bấm nút 2.</p>
+    <p class="hint">API Namecheap <b>không có</b> lịch sử order — Order ID chỉ có trên web (tài khoản Namecheap → Profile → Billing → History → Orders). Nhập nhiều domain (mỗi domain 1 dòng), tool mở trang Orders trên Chrome 1 lần rồi tìm lần lượt từng domain: gõ domain vào bộ lọc, bấm Search rồi đọc Order ID của các đơn chứa domain đó (đăng ký mới, gia hạn, Domain Privacy…). Bước 1: bấm nút 1 để mở tab trang Orders, đăng nhập Namecheap xong. Bước 2: nhập domain, bấm nút 2.</p>
     <div class="row" style="margin-top:8px">
       <label>Tên domain</label>
-      <input type="text" id="orderDomain" placeholder="vd: example.com" style="min-width:260px">
+      <textarea id="orderDomain" rows="4" style="min-width:260px" placeholder="mỗi domain 1 dòng, vd:&#10;example.com&#10;example.net"></textarea>
       <button onclick="runOrderLookup()">2. Tìm Order ID</button>
       <span class="muted" id="orderMsg"></span>
     </div>
@@ -1331,27 +1331,29 @@ function renderOrderResults(orders) {
     box.innerHTML = `<p class="hint">${esc(err || 'Không tìm thấy order nào cho domain này.')}</p>`;
     return;
   }
-  box.innerHTML = '<table><thead><tr><th>Order ID</th><th>Ngày</th><th>Sản phẩm</th><th>Thời hạn</th><th>Số tiền</th><th>Trạng thái</th></tr></thead><tbody>' +
-    found.map(o => `<tr><td><b>${esc(o.order_id)}</b></td><td>${esc(o.date)}</td><td>${esc(o.product)}</td><td>${esc(o.duration)}</td><td>${esc(o.amount)}</td><td>${esc(o.status)}</td></tr>`).join('') +
+  box.innerHTML = '<table><thead><tr><th>Domain</th><th>Order ID</th><th>Ngày</th><th>Sản phẩm</th><th>Thời hạn</th><th>Số tiền</th><th>Trạng thái</th></tr></thead><tbody>' +
+    found.map(o => `<tr><td>${esc(o.domain)}</td><td><b>${esc(o.order_id)}</b></td><td>${esc(o.date)}</td><td>${esc(o.product)}</td><td>${esc(o.duration)}</td><td>${esc(o.amount)}</td><td>${esc(o.status)}</td></tr>`).join('') +
     '</tbody></table>';
 }
 async function runOrderLookup() {
-  const domain = document.getElementById('orderDomain').value.trim().toLowerCase();
-  if (!domain || !domain.includes('.')) { alert('Nhập tên domain cần tìm Order ID (vd: example.com).'); return; }
+  const domains = [...new Set(document.getElementById('orderDomain').value.split(/[\s,;]+/)
+    .map(x => x.trim().toLowerCase()).filter(x => x.includes('.')))];
+  if (!domains.length) { alert('Nhập tên domain cần tìm Order ID (mỗi domain 1 dòng, vd: example.com).'); return; }
   const profile = document.getElementById('orderProfile').value;
   await api('/api/settings', { chrome_profile: profile });
   const msg = document.getElementById('orderMsg');
-  msg.textContent = `Đang tìm order cho ${domain}… (xem cửa sổ Chrome)`;
-  log(`Đang tìm Order ID cho ${domain} (trang Orders trên Chrome)…`);
-  const res = await api('/api/order-lookup', { domain, profile });
+  msg.textContent = `Đang tìm order cho ${domains.length} domain… (xem cửa sổ Chrome)`;
+  log(`Đang tìm Order ID cho ${domains.length} domain (trang Orders trên Chrome)…`);
+  const res = await api('/api/order-lookup', { domains, profile });
   if (res.log) log(res.log);
   if (res.error && !(res.orders || []).length) {
     msg.textContent = res.error;
     return;
   }
   renderOrderResults(res.orders || []);
-  const n = res.found || 0;
-  msg.textContent = n ? `Tìm thấy ${n} order cho ${domain}.` : `Không tìm thấy order nào cho ${domain}.`;
+  const counts = {};
+  (res.orders || []).forEach(o => { if (o.order_id) counts[o.domain] = (counts[o.domain] || 0) + 1; });
+  msg.textContent = domains.map(d => `${d}: ${counts[d] ? counts[d] + ' order' : 'không tìm thấy'}`).join(' · ');
 }
 
 // ---------------------------------------------------------------- tinh trang Sus

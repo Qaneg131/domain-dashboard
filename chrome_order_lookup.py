@@ -15,6 +15,7 @@ Thuoc ve Domain Dashboard — chay tu tab "Tra cuu Order" trong Dashboard.
 Cach chay (Dashboard goi san, khong can go tay):
     python3 chrome_order_lookup.py --prepare-nc [--profile-dir "Profile 2"]
     python3 chrome_order_lookup.py --domain example.com [--profile-dir "Profile 2"]
+    python3 chrome_order_lookup.py --domains-file domains.txt [--profile-dir "Profile 2"]
 
 - --prepare-nc: chi mo tab trang Orders de dang nhap truoc.
 - --domain: ten domain can tim (1 domain / 1 lan chay).
@@ -188,6 +189,25 @@ def _log_orders_diagnosis(page, domain):
         log(f"  [chan doan] khong doc duoc trang: {e}")
 
 
+def lookup_orders_many(page, domains):
+    """Tim lan luot nhieu domain trong cung 1 phien Chrome. Moi domain
+    goi lookup_orders (mo lai trang Orders tu dau — reset bo loc, khoi
+    trang thai loc cu anh huong domain sau; cham hon chut nhung chac).
+    Tra ve (all_orders, errors): errors la dict domain -> loi (rong neu
+    tim thay it nhat 1 order)."""
+    all_orders, errors = [], {}
+    for d in domains:
+        log(f"=== {d} ===")
+        orders, err = lookup_orders(page, d)
+        if orders:
+            for o in orders:
+                o["domain"] = d
+            all_orders.extend(orders)
+        else:
+            errors[d] = err
+    return all_orders, errors
+
+
 def lookup_orders(page, domain):
     """Mo trang Orders, loc theo ten domain, doc cac order tim thay.
     Tra ve (orders, error): orders la list dict, error la chuoi rong neu
@@ -271,6 +291,7 @@ def _launch_browser(args, profile, profile_dir_name, chrome_exe):
 def main():
     ap = argparse.ArgumentParser(description="Tra cuu Order ID theo ten domain tren Namecheap bang Chrome (mo trang Orders, loc theo domain)")
     ap.add_argument("--domain")
+    ap.add_argument("--domains-file", help="File txt, moi dong 1 domain (tim nhieu domain trong 1 phien Chrome)")
     ap.add_argument("--cdp-port", type=int, default=cs.CDP_PORT)
     ap.add_argument("--profile", help="Duong dan profile Chrome (mac dinh tu tim)")
     ap.add_argument("--profile-dir", help="Ho so Chrome can dung, vd 'Default' hay 'Profile 2' (mac dinh: ho so dung gan nhat)")
@@ -308,9 +329,15 @@ def main():
         sys.exit(cs.prepare_login_chrome(args, profile, profile_dir_name,
                                         chrome_exe, urls=[ORDERS_URL]))
 
-    domain = (args.domain or "").strip().lower()
-    if not domain or "." not in domain:
-        ap.error("can --domain (ten domain, vd example.com)")
+    domains = []
+    if args.domain:
+        domains = [args.domain.strip().lower()]
+    elif args.domains_file:
+        domains = [l.strip().lower() for l in Path(args.domains_file).read_text(encoding="utf-8").splitlines()
+                   if l.strip() and not l.strip().startswith("#")]
+    domains = [d for d in dict.fromkeys(domains) if d and "." in d]
+    if not domains:
+        ap.error("can --domain hoac --domains-file")
     if cs.sync_playwright is None:
         print("Thieu playwright. Chay:  pip install playwright  &&  playwright install chromium")
         sys.exit(1)
@@ -321,11 +348,11 @@ def main():
         log(f"Ho so dung: {display} ({profile_dir_name}) — co {len(profiles)} ho so: "
             + ", ".join(f"{n} ({d})" for d, n in profiles))
     log(f"Chrome: {chrome_exe or '(dung channel chrome cua Playwright)'}")
-    log(f"Tim order cho domain: {domain}")
+    log(f"Tim order cho {len(domains)} domain: {', '.join(domains)}")
 
     p, browser, context, cdp_mode = _launch_browser(args, profile,
                                                     profile_dir_name, chrome_exe)
-    orders, error = [], ""
+    orders, errors = [], {}
     try:
         if context.pages and context.pages[0].url == "about:blank":
             page = context.pages[0]
@@ -333,7 +360,7 @@ def main():
             page = context.new_page()
         log("Da mo tab Namecheap (trang Orders).")
         log("Da noi vao Chrome, dang kiem tra dang nhap Namecheap...")
-        orders, error = lookup_orders(page, domain)
+        orders, errors = lookup_orders_many(page, domains)
     finally:
         if not args.keep_open and not cdp_mode:
             try:
@@ -357,24 +384,24 @@ def main():
                                          "product", "duration", "amount",
                                          "status", "error"])
         w.writeheader()
-        if orders:
-            for o in orders:
-                w.writerow({"domain": domain, "order_id": o["order_id"],
-                            "date": o["date"], "product": o["product"],
-                            "duration": o["duration"], "amount": o["amount"],
-                            "status": o["status"], "error": ""})
-        else:
-            w.writerow({"domain": domain, "order_id": "", "date": "",
-                        "product": "", "duration": "", "amount": "",
-                        "status": "", "error": error})
-    if orders:
-        log(f"\nXong: tim thay {len(orders)} order cho {domain}. Bao cao: {out}")
         for o in orders:
-            log(f" - Order {o['order_id']}: {o['product']} | {o['date']} | "
+            w.writerow({"domain": o["domain"], "order_id": o["order_id"],
+                        "date": o["date"], "product": o["product"],
+                        "duration": o["duration"], "amount": o["amount"],
+                        "status": o["status"], "error": ""})
+        for d, err in errors.items():
+            w.writerow({"domain": d, "order_id": "", "date": "",
+                        "product": "", "duration": "", "amount": "",
+                        "status": "", "error": err})
+    if orders:
+        log(f"\nXong: tim thay {len(orders)} order cho {len(domains)} domain. Bao cao: {out}")
+        for o in orders:
+            log(f" - {o['domain']} — Order {o['order_id']}: {o['product']} | {o['date']} | "
                 f"{o['amount']} | {o['status']}")
     else:
-        log(f"\nXong: khong tim thay order nao cho {domain}. Bao cao: {out}")
-        log(f" Ly do: {error}")
+        log(f"\nXong: khong tim thay order nao cho {len(domains)} domain. Bao cao: {out}")
+    for d, err in errors.items():
+        log(f" {d}: khong tim thay order — {err}")
 
 
 if __name__ == "__main__":

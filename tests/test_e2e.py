@@ -390,20 +390,25 @@ def main():
         "import argparse, csv, os",
         "ap = argparse.ArgumentParser()",
         "ap.add_argument('--domain')",
+        "ap.add_argument('--domains-file')",
         "ap.add_argument('--profile-dir')",
         "ap.add_argument('--keep-open', action='store_true')",
         "ap.add_argument('--prepare-nc', action='store_true')",
         "a = ap.parse_args()",
-        "print('fake order: prepare-nc' if a.prepare_nc else 'fake order: ' + (a.domain or ''))",
+        "print('fake order: prepare-nc' if a.prepare_nc else 'fake order: ' + (a.domain or a.domains_file or ''))",
         "if a.prepare_nc:",
         "    print('fake: da mo tab Orders')",
         "else:",
-        "    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reports', 'order_lookup_20260101_000000.csv')",
+        "    doms = [a.domain] if a.domain else [l.strip() for l in open(a.domains_file, encoding='utf-8') if l.strip()]",
+        "    out = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'reports', 'order_lookup_20260101_%d.csv' % os.getpid())",
         "    with open(out, 'w', newline='', encoding='utf-8') as fh:",
         "        w = csv.writer(fh)",
         "        w.writerow(['domain', 'order_id', 'date', 'product', 'duration', 'amount', 'status', 'error'])",
-        "        w.writerow([a.domain, '221196366', 'Dec 1, 2026', a.domain + ' - Domain Registration', '1 year', '$9.98', 'Completed', ''])",
-        "        w.writerow([a.domain, '221196367', 'Nov 15, 2025', a.domain + ' - Domain Renewal', '1 year', '$10.98', 'Completed', ''])",
+        "        n = 0",
+        "        for d in doms:",
+        "            for k in range(2):",
+        "                n += 1",
+        "                w.writerow([d, str(221196360 + n), 'Dec 1, 2026', d + ' - Domain Registration', '1 year', '$9.98', 'Completed', ''])",
     ]
     fake_order_script = os.path.join(fake_dir, "chrome_order_lookup.py")
     with open(fake_order_script, "w", encoding="utf-8") as f:
@@ -415,8 +420,15 @@ def main():
     ol = call("POST", "/api/order-lookup", {"domain": "testb.com", "profile": "Profile 2"})
     assert ol["ok"], ol
     assert ol["found"] == 2, ol
-    assert [o["order_id"] for o in ol["orders"]] == ["221196366", "221196367"], ol
+    assert [o["order_id"] for o in ol["orders"]] == ["221196361", "221196362"], ol
     assert ol["orders"][0]["amount"] == "$9.98" and ol["orders"][0]["status"] == "Completed", ol
+    # Tim nhieu domain 1 lan: gui danh sach, tra ve order cua ca 2 domain.
+    ol2 = call("POST", "/api/order-lookup", {"domains": ["testb.com", "other.com"], "profile": "Profile 2"})
+    assert ol2["ok"], ol2
+    assert ol2["found"] == 4, ol2
+    assert [(o["domain"], o["order_id"]) for o in ol2["orders"]] == [
+        ("testb.com", "221196361"), ("testb.com", "221196362"),
+        ("other.com", "221196363"), ("other.com", "221196364")], ol2
     try:
         call("POST", "/api/order-lookup", {"domain": "khong-phai-domain"})
         raise AssertionError("order-lookup phai bao 400 khi domain khong hop le")
