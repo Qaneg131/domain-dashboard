@@ -210,7 +210,7 @@
     <div id="managedTab">
     <div class="toolbar">
       <div class="tb-group">
-        <input type="text" id="domainSearch" placeholder="Tìm domain…" style="width:270px" oninput="MANAGED_PAGE=1;renderTable()">
+        <input type="text" id="domainSearch" placeholder="Tìm nhiều domain… (cách nhau bằng dấu phẩy / xuống dòng)" style="width:340px" oninput="MANAGED_PAGE=1;renderTable()">
       </div>
       <div class="tb-group">
         <span class="stat" id="domainCount"></span>
@@ -1883,12 +1883,18 @@ function matchesFilters(d) {
 function renderTable() {
   const cfg = STATE.config || {};
   const domains = cfg.domains || [];
-  const q = (document.getElementById('domainSearch').value || '').toLowerCase();
-  // Tim kiem + loc tung cot, roi xep ten A-Z (mac dinh).
-  const all = domains.filter(d => (!q || d.toLowerCase().includes(q)) && matchesFilters(d));
+  // Tim kiem nhieu domain 1 luc: tach theo khoang trang/dau phay/cham phay/
+  // xuong dong (paste 1 danh sach nhieu dong vao o tim se thanh khoang
+  // trang) — domain khop neu ten chua BAT KY tu khoa nao (tim theo chuoi
+  // con nhu cu, nhap 1 domain van chay nhu truoc).
+  const qTokens = [...new Set((document.getElementById('domainSearch').value || '')
+    .toLowerCase().split(/[\s,;]+/).map(t => t.trim()).filter(Boolean))];
+  const all = domains.filter(d => (!qTokens.length || qTokens.some(t => d.toLowerCase().includes(t))) && matchesFilters(d));
   all.sort((a, b) => NAME_SORT === 'az' ? a.localeCompare(b) : b.localeCompare(a));
   document.getElementById('nameSortLabel').textContent = NAME_SORT === 'az' ? 'Name ↑' : 'Name ↓';
-  document.getElementById('domainCount').textContent = `${all.length}/${domains.length} domain`;
+  const missing = qTokens.filter(t => !domains.some(d => d.toLowerCase().includes(t)));
+  document.getElementById('domainCount').textContent = `${all.length}/${domains.length} domain`
+    + (missing.length ? ` · không thấy: ${missing.join(', ')}` : '');
   renderErrorCount();
   renderMainStats();
   const tb = document.getElementById('domainTable');
