@@ -435,6 +435,75 @@ def main():
     assert doh_ns("testa.com", base=base + "/dns-query") == [NS1, NS2]
     print("  OK", flush=True)
 
+    print("TEST 3B: DoH du phong khi SSL loi (cloudflare-dns.com -> dns.google -> UDP)...", flush=True)
+    import struct as _struct
+    import dns_check
+    _orig_doh_query = dns_check._doh_query
+    _orig_udp_ns = dns_check._udp_ns
+    try:
+        # cloudflare-dns.com loi SSL -> tu chuyen dns.google, nho phuong thuc.
+        calls = []
+        def fake_doh(domain, base):
+            calls.append(base)
+            if base == dns_check.DOH_BASE:
+                raise RuntimeError("SSL: CERTIFICATE_VERIFY_FAILED")
+            return [NS1, NS2]
+        dns_check._doh_query = fake_doh
+        dns_check._PREFERRED = None
+        assert doh_ns("testa.com") == [NS1, NS2]
+        assert calls == [dns_check.DOH_BASE, dns_check.DOH_FALLBACK_BASE], calls
+        calls.clear()
+        assert doh_ns("testa.com") == [NS1, NS2]
+        assert calls == [dns_check.DOH_FALLBACK_BASE], calls  # nho, khong thu lai tu dau
+        # Ca 2 DoH deu loi -> DNS UDP thuong.
+        def fake_doh_fail(domain, base):
+            raise RuntimeError("SSL: CERTIFICATE_VERIFY_FAILED")
+        dns_check._doh_query = fake_doh_fail
+        dns_check._udp_ns = lambda domain, server: [NS1, NS2]
+        dns_check._PREFERRED = None
+        assert doh_ns("testa.com") == [NS1, NS2]
+        # Tat ca deu loi -> RuntimeError gom cac loi.
+        dns_check._udp_ns = lambda domain, server: (_ for _ in ()).throw(
+            RuntimeError("UDP timeout"))
+        dns_check._PREFERRED = None
+        try:
+            doh_ns("testa.com")
+            raise AssertionError("doh_ns phai bao loi khi tat ca phuong thuc deu hong")
+        except RuntimeError as e:
+            assert "DoH lookup that bai" in str(e), e
+        # Base rieng (mock): khong du phong, loi la bao ngay (1 lan duy nhat).
+        calls.clear()
+        def fake_doh_count(domain, base):
+            calls.append(base)
+            raise RuntimeError("mock loi")
+        dns_check._doh_query = fake_doh_count
+        try:
+            doh_ns("testa.com", base="http://mock/dns-query")
+            raise AssertionError("base rieng phai bao loi ngay")
+        except RuntimeError:
+            pass
+        assert calls == ["http://mock/dns-query"], calls
+        # Parse DNS UDP response (co compression pointer).
+        def _name(labels):
+            out = b""
+            for lab in labels:
+                out += bytes([len(lab)]) + lab.encode()
+            return out + b"\x00"
+        pkt = _struct.pack(">HHHHHH", 0x1234, 0x8180, 1, 2, 0, 0)
+        pkt += _name(["testa", "com"]) + _struct.pack(">HH", 2, 1)
+        rdata1 = _name(["brit", "ns", "cloudflare", "com"])
+        ns_offset = len(pkt) + 2 + 10 + 1 + 4  # vi tri nhan "ns" trong rdata1
+        pkt += b"\xc0\x0c" + _struct.pack(">HHIH", 2, 1, 300, len(rdata1)) + rdata1
+        rdata2 = bytes([8]) + b"langston" + _struct.pack(">H", 0xC000 | ns_offset)
+        pkt += b"\xc0\x0c" + _struct.pack(">HHIH", 2, 1, 300, len(rdata2)) + rdata2
+        assert dns_check._parse_udp_response(pkt) == \
+            ["brit.ns.cloudflare.com", "langston.ns.cloudflare.com"]
+    finally:
+        dns_check._doh_query = _orig_doh_query
+        dns_check._udp_ns = _orig_udp_ns
+        dns_check._PREFERRED = None
+    print("  OK", flush=True)
+
     print("TEST 4: setup_domain full flow (zone moi + NS + preset web)...", flush=True)
     STATE["zones"].pop("testb.com", None)
     STATE["nc_ns"]["testb.com"] = ["dns1.registrar-servers.com",
