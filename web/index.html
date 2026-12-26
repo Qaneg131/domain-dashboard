@@ -460,7 +460,7 @@
   <div id="viewMail" style="display:none">
   <div class="card">
     <h2>Check mail — mail của các domain Pass</h2>
-    <p class="hint">Đọc từ 2 sheet xuất bản: Sheet 1 lọc domain có cột H = <b>Pass</b> (cột C là tên domain), Sheet 2 lấy mail theo cột Domain (cột G). Chỉ hiện mail thuộc domain Pass. Mỗi mail là 1 hàng riêng — 1 domain có nhiều mail thì hiện nhiều hàng. Mật khẩu và Mã 2FA hiện thẳng giá trị thật, nút copy chép đúng giá trị đó. Chỉ có 1 bộ lọc duy nhất là Mail VRF — đọc các giá trị có thật trong cột E của sheet nên sau này thêm giá trị mới sẽ tự hiện thêm. Ghi chú chỉ lưu trong app, không ghi ngược vào Google Sheet.</p>
+    <p class="hint">Đọc từ 2 sheet xuất bản: Sheet 1 lọc domain có cột H = <b>Pass</b> (cột C là tên domain), Sheet 2 lấy mail theo cột Domain (cột G). Chỉ hiện mail thuộc domain Pass. Mỗi mail là 1 hàng riêng — 1 domain có nhiều mail thì hiện nhiều hàng. Mật khẩu và Mã 2FA hiện thẳng giá trị thật, nút copy chép đúng giá trị đó. Ô tìm kiếm nhận nhiều từ khóa (cách nhau bằng dấu phẩy / xuống dòng), lọc theo domain, mail và mail khôi phục. Bộ lọc Mail VRF đọc các giá trị có thật trong cột E của sheet nên sau này thêm giá trị mới sẽ tự hiện thêm. Ghi chú chỉ lưu trong app, không ghi ngược vào Google Sheet.</p>
     <div class="mailwarn">Cảnh báo: 2 Google Sheet nguồn đang ở chế độ publish công khai (ai có link cũng đọc được), nên không chia sẻ link của ứng dụng này cho người ngoài.</div>
     <div class="row" style="margin-top:8px">
       <label>Link sheet 1 (domain)</label>
@@ -477,6 +477,7 @@
     </div>
     <div id="mailOverview" style="margin-top:12px"></div>
     <div class="row" style="margin-top:8px">
+      <input type="text" id="mailSearch" placeholder="Tìm domain / mail… (nhiều từ khóa cách nhau bằng dấu phẩy)" style="width:340px" oninput="renderMailTable()">
       <label>Mail VRF</label>
       <select id="mailVrfFilter"><option value="all">Tất cả</option></select>
     </div>
@@ -1561,12 +1562,25 @@ function renderMailVrfFilter() {
   if (cur === 'all' || cur === '__empty__' || vals.includes(cur)) sel.value = cur;
   else sel.value = 'all';
 }
+function mailSearchTokens() {
+  const el = document.getElementById('mailSearch');
+  if (!el) return [];
+  return [...new Set((el.value || '').toLowerCase().split(/[\s,;]+/)
+    .map(t => t.trim()).filter(Boolean))];
+}
 function mailRowMatches(m) {
-  // Chi loc theo Mail VRF (cot E Sheet 2).
+  // Loc theo Mail VRF (cot E Sheet 2) + tim kiem nhieu tu khoa
+  // (khoang trang/dau phay/cham phay/xuong dong) tren domain/mail/
+  // mail khoi phuc — khop neu chua BAT KY tu khoa nao.
   const vrf = document.getElementById('mailVrfFilter').value;
   if (vrf !== 'all') {
     if (vrf === '__empty__') { if (m.mail_vrf) return false; }
     else if (m.mail_vrf !== vrf) return false;
+  }
+  const tokens = mailSearchTokens();
+  if (tokens.length) {
+    const hay = `${m.domain || ''} ${m.mail || ''} ${m.recovery || ''}`.toLowerCase();
+    if (!tokens.some(t => hay.includes(t))) return false;
   }
   return true;
 }
